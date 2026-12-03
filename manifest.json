@@ -1,0 +1,17 @@
+{
+  "name": "LIFE OS · Hunter System",
+  "short_name": "LIFE OS",
+  "description": "Personal RPG dashboard: daily quests, boss raids, focus dungeons and guilds.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#050810",
+  "theme_color": "#00D4FF",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

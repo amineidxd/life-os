@@ -149,5 +149,25 @@ const SFX = (() => {
     click() {
       play(() => tone(1400, 0, 0.04, { type: "square", gain: 0.03 }));
     },
+
+    /** Two-tone red-alert klaxon for entering the Penalty Zone. */
+    penaltyAlarm() {
+      play(() => {
+        [0, 0.36, 0.72].forEach((t) => {
+          tone(740, t, 0.16, { type: "square", gain: 0.06 });
+          tone(494, t + 0.17, 0.16, { type: "square", gain: 0.06 });
+        });
+        tone(110, 0, 1.1, { type: "sawtooth", gain: 0.05, slideTo: 70 });
+      });
+    },
+
+    /** Rising "system restored" chime for escaping the Penalty Zone. */
+    penaltyClear() {
+      play(() => {
+        tone(220, 0, 0.6, { type: "sawtooth", gain: 0.04, slideTo: 440 });
+        [523.25, 783.99, 1046.5, 1567.98].forEach((f, i) => chime(f, 0.1 + i * 0.1, 0.8, 0.14));
+        chime(2093.0, 0.55, 1.6, 0.08);
+      });
+    },
   };
 })();

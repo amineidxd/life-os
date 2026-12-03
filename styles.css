@@ -317,6 +317,8 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .sys-tag { font-weight: 700; letter-spacing: 0.24em; color: var(--cyan); text-shadow: 0 0 10px var(--cyan-glow); }
 .top-actions { display: flex; align-items: center; gap: 8px; }
+.top-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.install-btn { white-space: nowrap; }
 
 .sync {
   display: inline-flex;
@@ -388,7 +390,7 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .name-edit { width: 30px; height: 30px; opacity: 0.45; }
 .name-edit svg { width: 16px; height: 16px; }
 .name-line:hover .name-edit, .name-edit:focus-visible { opacity: 1; }
-.hunter-meta { display: flex; gap: 12px; align-items: center; margin-top: 4px; font-weight: 600; letter-spacing: 0.12em; }
+.hunter-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: 4px; font-weight: 600; letter-spacing: 0.12em; }
 .hunter-meta .lv { color: var(--text); }
 .hunter-meta .lv b { font-family: var(--mono); color: var(--cyan); }
 .rank-text { color: var(--muted); font-size: 0.85rem; }
@@ -1023,7 +1025,7 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 
 /* ---------- Responsive ---------- */
 @media (max-width: 900px) {
-  .grid { display: flex; flex-direction: column; }
+  .grid { display: flex; flex-direction: column; align-items: stretch; }
   .col { display: contents; }
   .card-quests { order: 1; }
   .card-bosses { order: 2; }
@@ -1060,6 +1062,192 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
   .timer { width: 180px; height: 180px; }
   .timer-display { font-size: 2.3rem; }
   .auth-sys { font-size: 1.3rem; }
+}
+
+/* ==========================================================================
+   Update #1: Hunter Classes · Penalty Zone
+   ========================================================================== */
+
+/* ---------- Hunter Class pill ---------- */
+.class-pill {
+  --cc: #8C9BB5;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 9px;
+  border: 1px solid color-mix(in srgb, var(--cc) 55%, transparent);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--cc) 12%, transparent);
+  color: var(--cc);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1.6;
+  white-space: nowrap;
+  text-shadow: 0 0 8px color-mix(in srgb, var(--cc) 45%, transparent);
+}
+.class-pill.sm { padding: 0 7px; font-size: 0.6rem; letter-spacing: 0.12em; line-height: 1.55; }
+.class-pill[data-class="VANGUARD"] { --cc: var(--c-str); }
+.class-pill[data-class="STRATEGIST"] { --cc: var(--c-int); }
+.class-pill[data-class="SHADOW ASSASSIN"] { --cc: var(--c-dex); }
+.class-pill[data-class="GUILD MASTER"] { --cc: var(--c-gld); }
+.class-pill[data-class="AWAKENED"] { --cc: #B9C6DC; }
+.class-pill[data-class="MONARCH"] {
+  --cc: var(--gold);
+  border-color: rgba(255, 200, 87, 0.7);
+  background: linear-gradient(90deg, rgba(176, 109, 255, 0.22), rgba(255, 200, 87, 0.22));
+  box-shadow: 0 0 10px rgba(255, 200, 87, 0.3);
+}
+
+/* ---------- Penalty Zone: crimson HUD ---------- */
+body.penalty-mode {
+  --cyan: #FF2A4B;
+  --cyan-soft: rgba(255, 42, 75, 0.12);
+  --cyan-line: rgba(255, 42, 75, 0.32);
+  --cyan-glow: rgba(255, 42, 75, 0.45);
+}
+.penalty-mode .bg-grid {
+  background:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(255, 42, 75, 0.16), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 100% 110%, rgba(255, 0, 60, 0.08), transparent 70%),
+    linear-gradient(rgba(255, 42, 75, 0.05) 1px, transparent 1px) 0 0 / 36px 36px,
+    linear-gradient(90deg, rgba(255, 42, 75, 0.05) 1px, transparent 1px) 0 0 / 36px 36px,
+    #0A0509;
+}
+.penalty-mode .bg-grid::after {
+  background: radial-gradient(ellipse at center, transparent 35%, rgba(60, 0, 12, 0.92) 100%);
+  animation: alertPulse 2.6s ease-in-out infinite;
+}
+@keyframes alertPulse { 0%, 100% { opacity: 0.7; } 50% { opacity: 1; } }
+.penalty-mode .hud { box-shadow: 0 0 22px rgba(255, 42, 75, 0.1), inset 0 0 28px rgba(255, 42, 75, 0.05); }
+.penalty-mode .status { animation: hudAlert 2.6s ease-in-out infinite; }
+@keyframes hudAlert {
+  0%, 100% { box-shadow: 0 0 18px rgba(255, 42, 75, 0.12), inset 0 0 26px rgba(255, 42, 75, 0.05); }
+  50% { box-shadow: 0 0 30px rgba(255, 42, 75, 0.32), inset 0 0 30px rgba(255, 42, 75, 0.1); }
+}
+.penalty-mode .btn:hover { background: rgba(255, 42, 75, 0.2); }
+.penalty-mode .btn-primary:hover { background: #FF5A73; box-shadow: 0 0 22px rgba(255, 42, 75, 0.6); }
+.penalty-mode input:focus, .penalty-mode select:focus { box-shadow: 0 0 0 3px rgba(255, 42, 75, 0.18); }
+.penalty-mode .xp-bar { background: rgba(255, 42, 75, 0.07); }
+.penalty-mode .xp-fill { background: linear-gradient(90deg, #7A0A1E, var(--cyan)); }
+
+.penalty-badge {
+  padding: 2px 10px;
+  border: 1px solid #FF2A4B;
+  border-radius: 2px;
+  background: rgba(255, 42, 75, 0.16);
+  color: #FF5A73;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  white-space: nowrap;
+  text-shadow: 0 0 8px rgba(255, 42, 75, 0.9);
+  box-shadow: 0 0 14px rgba(255, 42, 75, 0.55), inset 0 0 10px rgba(255, 42, 75, 0.25);
+  animation: badgeAlert 1.3s ease-in-out infinite;
+}
+@keyframes badgeAlert { 50% { box-shadow: 0 0 24px rgba(255, 42, 75, 0.85), inset 0 0 12px rgba(255, 42, 75, 0.4); } }
+
+.toast-penalty { border-left-color: #FF2A4B; box-shadow: 0 0 18px rgba(255, 42, 75, 0.25); }
+
+/* ---------- Penalty quest card ---------- */
+.penalty-card {
+  margin-top: 16px;
+  overflow: hidden;
+  border-color: rgba(255, 42, 75, 0.6);
+  background: linear-gradient(180deg, rgba(58, 4, 16, 0.92), rgba(18, 6, 12, 0.92));
+  animation: rise 0.45s ease-out;
+}
+.penalty-card::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 4px;
+  background: repeating-linear-gradient(-45deg, #FF2A4B 0 10px, transparent 10px 20px);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.penalty-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #FF2A4B;
+  text-shadow: 0 0 12px rgba(255, 42, 75, 0.75);
+}
+.penalty-reason { color: #FF8A9C; }
+.penalty-lead { margin: -4px 0 16px; color: var(--muted); font-weight: 500; }
+.penalty-lead b { color: var(--text); }
+.penalty-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.35fr); gap: 14px; align-items: stretch; }
+.penalty-opt {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid rgba(255, 42, 75, 0.3);
+  border-radius: 2px;
+  background: rgba(255, 42, 75, 0.05);
+}
+.penalty-opt:first-child { align-items: center; justify-content: center; text-align: center; }
+.penalty-or { align-self: center; color: #FF5A73; }
+.penalty-timer {
+  font-size: 2.7rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+  text-shadow: 0 0 14px rgba(255, 42, 75, 0.55);
+}
+.penalty-timer.running { color: #FF5A73; }
+.btn-danger { border-color: #FF2A4B; background: #FF2A4B; color: #1A0006; box-shadow: 0 0 16px rgba(255, 42, 75, 0.45); }
+.btn-danger:hover, .penalty-mode .btn-danger:hover { background: #FF5A73; box-shadow: 0 0 22px rgba(255, 42, 75, 0.65); }
+.penalty-tasks { display: flex; flex-direction: column; gap: 8px; }
+.p-task {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 42, 75, 0.3);
+  border-radius: 2px;
+  background: rgba(5, 8, 16, 0.6);
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.p-task:hover { border-color: #FF2A4B; }
+.p-task:focus-visible { outline: 2px solid #FF2A4B; outline-offset: 2px; }
+.p-box { position: relative; width: 20px; height: 20px; flex-shrink: 0; border: 2px solid #FF2A4B; border-radius: 2px; }
+.p-task.done { background: rgba(255, 42, 75, 0.12); color: var(--muted); }
+.p-task.done .p-label { text-decoration: line-through; }
+.p-task.done .p-box { background: #FF2A4B; box-shadow: 0 0 10px rgba(255, 42, 75, 0.7); }
+.p-task.done .p-box::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 1px;
+  width: 5px;
+  height: 10px;
+  border: solid #1A0006;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+@media (max-width: 760px) {
+  .penalty-grid { grid-template-columns: minmax(0, 1fr); }
+  .penalty-or { justify-self: center; }
+}
+@media (max-width: 520px) {
+  .penalty-card { margin-top: 12px; }
+  .penalty-title { font-size: 1rem; letter-spacing: 0.1em; }
+  .penalty-card .card-head { flex-wrap: wrap; gap: 4px 12px; }
+  .penalty-mode .sys-tag { display: none; }
+  .topbar { flex-wrap: wrap; row-gap: 8px; }
+  .top-left { flex-shrink: 0; }
+  .top-actions { margin-left: auto; }
+  .penalty-badge { font-size: 0.68rem; letter-spacing: 0.12em; padding: 2px 6px; }
+  .install-btn { padding: 4px 8px; letter-spacing: 0.08em; }
+  .top-actions { gap: 4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

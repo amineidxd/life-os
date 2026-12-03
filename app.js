@@ -43,6 +43,16 @@
     return "E";
   }
 
+  /** Hunter Class from the 4 attributes. Ties between some (not all) stats go to the first in STR, INT, DEX, GLD order. */
+  const CLASS_BY_STAT = { STR: "VANGUARD", INT: "STRATEGIST", DEX: "SHADOW ASSASSIN", GLD: "GUILD MASTER" };
+  function hunterClass(src) {
+    const vals = STATS.map((s) => Math.max(0, Number(src && src[STAT_COL[s]]) || 0));
+    const max = Math.max(...vals);
+    if (vals.every((v) => v === max)) return max >= 25 ? "MONARCH" : "AWAKENED";
+    return CLASS_BY_STAT[STATS[vals.indexOf(max)]];
+  }
+  const hasStats = (m) => !!m && STATS.some((s) => m[STAT_COL[s]] != null);
+
   // ------------------------------------------------------------------
   // Helpers
   // ------------------------------------------------------------------
@@ -352,8 +362,20 @@
     $("#streak").textContent = p.streak;
     $("#streak-unit").textContent = p.streak === 1 ? "DAY" : "DAYS";
 
+    renderClass(p);
     renderAvatar(p.level);
     renderStats();
+  }
+
+  let shownClass = null;
+  function renderClass(p) {
+    const cls = hunterClass(p);
+    const pill = $("#class-pill");
+    pill.textContent = cls;
+    pill.dataset.class = cls;
+    pill.title = `Hunter Class: ${cls}`;
+    if (shownClass && shownClass !== cls) toast(`[ SYSTEM ] Class change detected: ${cls}`, "success");
+    shownClass = cls;
   }
 
   // ------------------------------------------------------------------
@@ -592,7 +614,7 @@
     const keeps = done >= STREAK_MIN;
     const body = keeps
       ? `${done} quests complete today.\nStreak: ${p.streak} → ${p.streak + 1}\n\nAll quests will reset for the new day.`
-      : `Only ${done}/${STREAK_MIN} quests complete.\nYour streak (${p.streak}) will reset to 0.\n\nStart a new day anyway?`;
+      : `Only ${done}/${STREAK_MIN} quests complete.\nYour streak (${p.streak}) will reset to 0\nand you will enter the PENALTY ZONE.\n\nStart a new day anyway?`;
     const ok = await confirmBox("[ New Day ]", body, keeps ? "Advance Day" : "Reset Anyway");
     if (!ok) return;
 
@@ -608,8 +630,247 @@
       SFX.dungeonClear();
       toast(`[ NEW DAY ] Streak extended to ${p.streak} ${p.streak === 1 ? "day" : "days"}.`, "success");
     } else {
-      toast("[ NEW DAY ] Quests reset. Streak broken. Rise again, Hunter.");
+      enterPenalty("failed");
     }
+  }
+
+  // ------------------------------------------------------------------
+  // Penalty Zone (state lives in localStorage per user; no schema needed)
+  //   Triggers: failed New Day Reset · 2+ calendar days since last visit
+  //   · ?test=penalty
+  // ------------------------------------------------------------------
+  const PENALTY_XP = 15;
+  const SURVIVAL_SECONDS = 10 * 60;
+  const PENALTY_TASKS = [
+    "Drink a full glass of water",
+    "10 minutes of zero-distraction work or movement",
+    "Plan your #1 priority for today",
+  ];
+  const PENALTY_REASONS = {
+    failed: "DAILY REQUIREMENT FAILED",
+    missed: "INACTIVITY DETECTED",
+    test: "TEST MODE · NO XP",
+  };
+  let penalty = null; // { reason, since, tasks: [bool, bool, bool], timerEnd, test }
+  let penaltyTick = null;
+  let penaltyTestRequested = false;
+
+  const penaltyKey = () => `lifeos.penalty.${user ? user.id : "anon"}`;
+  const activeKey = () => `lifeos.last_active_date.${user ? user.id : "anon"}`;
+
+  function localDate(d = new Date()) {
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+  /** Whole calendar days from a to b ("YYYY-MM-DD"), immune to DST shifts. */
+  function daysBetween(a, b) {
+    const [y1, m1, d1] = a.split("-").map(Number);
+    const [y2, m2, d2] = b.split("-").map(Number);
+    return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+  }
+
+  function savePenalty() {
+    try {
+      if (penalty) localStorage.setItem(penaltyKey(), JSON.stringify(penalty));
+      else localStorage.removeItem(penaltyKey());
+    } catch (e) { /* storage blocked */ }
+  }
+  function loadPenalty() {
+    penalty = null;
+    try {
+      const p = JSON.parse(localStorage.getItem(penaltyKey()) || "null");
+      if (p && typeof p === "object") {
+        penalty = {
+          reason: PENALTY_REASONS[p.reason] ? p.reason : "failed",
+          since: Number(p.since) || Date.now(),
+          tasks: PENALTY_TASKS.map((_, i) => !!(Array.isArray(p.tasks) && p.tasks[i])),
+          timerEnd: Number(p.timerEnd) || null,
+          test: !!p.test,
+        };
+      }
+    } catch (e) { penalty = null; }
+  }
+
+  /** Stamps today as active and returns calendar days since the previous visit (0 on a first visit). */
+  function touchActive() {
+    const today = localDate();
+    let gap = 0;
+    try {
+      const last = localStorage.getItem(activeKey());
+      if (last && /^\d{4}-\d{2}-\d{2}$/.test(last)) gap = daysBetween(last, today);
+      localStorage.setItem(activeKey(), today);
+    } catch (e) { /* storage blocked */ }
+    return gap;
+  }
+
+  /** Runs when the dashboard opens for a user (boot or onboarding). */
+  function checkPenaltyOnEntry() {
+    loadPenalty();
+    const gap = touchActive();
+    if (penaltyTestRequested) {
+      penaltyTestRequested = false;
+      return enterPenalty("test");
+    }
+    if (gap >= 2) return enterPenalty("missed", gap);
+    renderPenalty();
+  }
+
+  function enterPenalty(reason, gap = 0) {
+    if (!penalty) {
+      penalty = { reason, since: Date.now(), tasks: PENALTY_TASKS.map(() => false), timerEnd: null, test: reason === "test" };
+    } else if (reason !== "test") {
+      // A real trigger upgrades a test run and keeps any progress already made.
+      penalty.reason = reason;
+      penalty.test = false;
+    }
+    savePenalty();
+    renderPenalty();
+    SFX.penaltyAlarm();
+    const missed = Math.max(1, gap - 1);
+    const msg =
+      reason === "missed"
+        ? `[ WARNING ] ${missed} full ${missed === 1 ? "day" : "days"} without logging in. Penalty Zone activated.`
+        : reason === "failed"
+          ? "[ WARNING ] Daily quest requirement failed. Streak broken. Penalty Zone activated."
+          : "[ TEST ] Penalty Zone activated. Test runs award no XP.";
+    toast(msg, "penalty", 6500);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function renderPenalty() {
+    const on = !!penalty;
+    document.body.classList.toggle("penalty-mode", on);
+    $("#penalty-badge").classList.toggle("hidden", !on);
+    $("#penalty-card").classList.toggle("hidden", !on);
+    const meta = $("#theme-color");
+    if (meta) meta.setAttribute("content", on ? "#FF2A4B" : "#00D4FF");
+    if (!on) return stopPenaltyTick();
+
+    $("#penalty-reason").textContent = PENALTY_REASONS[penalty.reason];
+    const done = penalty.tasks.filter(Boolean).length;
+    $("#penalty-task-count").textContent = `${done}/${PENALTY_TASKS.length}`;
+    $("#penalty-tasks").innerHTML = PENALTY_TASKS.map(
+      (t, i) => `<li><button type="button" class="p-task${penalty.tasks[i] ? " done" : ""}" data-ptask="${i}" aria-pressed="${penalty.tasks[i]}">
+          <span class="p-box" aria-hidden="true"></span><span class="p-label">${esc(t)}</span>
+        </button></li>`
+    ).join("");
+    renderPenaltyTimer();
+  }
+
+  function penaltyLeft() {
+    return penalty && penalty.timerEnd ? Math.max(0, Math.ceil((penalty.timerEnd - Date.now()) / 1000)) : SURVIVAL_SECONDS;
+  }
+  function renderPenaltyTimer() {
+    if (!penalty) return;
+    const running = !!penalty.timerEnd;
+    const display = $("#penalty-timer");
+    display.textContent = fmt(penaltyLeft());
+    display.classList.toggle("running", running);
+    $("#penalty-timer-btn").textContent = running ? "Abort Timer" : "Start Survival Timer";
+    if (running && !penaltyTick) penaltyTick = setInterval(onPenaltyTick, 250);
+    if (!running) stopPenaltyTick();
+  }
+  function stopPenaltyTick() {
+    clearInterval(penaltyTick);
+    penaltyTick = null;
+  }
+  function onPenaltyTick() {
+    if (!penalty || !penalty.timerEnd) return stopPenaltyTick();
+    if (penalty.timerEnd <= Date.now()) return clearPenalty();
+    $("#penalty-timer").textContent = fmt(penaltyLeft());
+  }
+
+  function togglePenaltyTimer() {
+    if (!penalty) return;
+    if (penalty.timerEnd) {
+      penalty.timerEnd = null;
+      SFX.questUndo();
+    } else {
+      penalty.timerEnd = Date.now() + SURVIVAL_SECONDS * 1000;
+      SFX.timerStart();
+    }
+    savePenalty();
+    renderPenaltyTimer();
+  }
+
+  function togglePenaltyTask(i) {
+    if (!penalty || !(i in penalty.tasks)) return;
+    penalty.tasks[i] = !penalty.tasks[i];
+    savePenalty();
+    if (penalty.tasks.every(Boolean)) return clearPenalty();
+    if (penalty.tasks[i]) SFX.questComplete();
+    else SFX.questUndo();
+    renderPenalty();
+  }
+
+  function clearPenalty() {
+    if (!penalty) return;
+    const wasTest = penalty.test;
+    penalty = null;
+    savePenalty();
+    renderPenalty();
+    SFX.penaltyClear();
+    toast("[ SYSTEM ] Penalty cleared. System restored.", "success", 5000);
+    if (!wasTest && state.profile) {
+      floatText($("#xp-text"), `+${PENALTY_XP} SURVIVAL XP`, "gold");
+      grantXP(PENALTY_XP);
+    }
+  }
+
+  /** Hides the red HUD on sign-out without touching the stored penalty. */
+  function resetPenaltyUI() {
+    stopPenaltyTick();
+    penalty = null;
+    renderPenalty();
+  }
+
+  /** ?test=penalty forces the Penalty Zone once after sign-in, then leaves the URL. */
+  function captureTestFlag() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("test") !== "penalty") return;
+    penaltyTestRequested = true;
+    params.delete("test");
+    const qs = params.toString();
+    history.replaceState(history.state, "", window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash);
+  }
+
+  // ------------------------------------------------------------------
+  // Installable app (PWA)
+  // ------------------------------------------------------------------
+  let deferredInstall = null;
+  const isStandalone = () =>
+    (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+
+  function setupPWA() {
+    const secure = location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+    if ("serviceWorker" in navigator && secure) {
+      navigator.serviceWorker
+        .register("./sw.js", { scope: "./", updateViaCache: "none" })
+        .catch((e) => console.warn("[LIFE OS] service worker", e));
+    }
+    const btn = $("#install-btn");
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault(); // keep Chrome's mini-infobar away; we show our own button
+      if (isStandalone()) return;
+      deferredInstall = e;
+      btn.classList.remove("hidden");
+    });
+    window.addEventListener("appinstalled", () => {
+      deferredInstall = null;
+      btn.classList.add("hidden");
+      toast("[ SYSTEM ] LIFE OS installed. Launch it from your home screen.", "success", 5000);
+    });
+    btn.addEventListener("click", async () => {
+      const ev = deferredInstall;
+      if (!ev) return btn.classList.add("hidden");
+      deferredInstall = null;
+      btn.classList.add("hidden");
+      SFX.click();
+      try {
+        await ev.prompt();
+        await ev.userChoice; // if dismissed, Chrome fires beforeinstallprompt again later
+      } catch (e) { /* prompt unavailable */ }
+    });
   }
 
   // ------------------------------------------------------------------
@@ -760,6 +1021,7 @@
       showScreen("app");
       SFX.levelUp();
       toast(`[ SYSTEM ] Player registered: ${state.profile.hunter_name}. Welcome, Hunter.`, "success", 5000);
+      checkPenaltyOnEntry();
       afterAppReady();
     } catch (err) {
       console.error("[LIFE OS] onboarding", err);
@@ -1136,6 +1398,8 @@
         const pos = i + 1;
         const rank = rankFor(m.level);
         const pct = Math.max(2, (m.power / top) * 100).toFixed(1);
+        // My own row uses my live local stats; others use whatever the RPC returned.
+        const cls = m.is_me && state.profile ? hunterClass(state.profile) : hasStats(m) ? hunterClass(m) : null;
         return `<li class="lb-row${pos <= 3 ? ` pos-${pos}` : ""}${m.is_me ? " me" : ""}">
           <span class="lb-pos">#${pos}</span>
           <span class="lb-avatar">${HunterAvatar.render(m.level, { size: 32 })}</span>
@@ -1147,6 +1411,7 @@
             </div>
             <div class="lb-meta">
               <span class="lb-rank r-${rank}">${rank}-RANK</span>
+              ${cls ? `<span class="class-pill sm" data-class="${cls}">${cls}</span>` : ""}
               <span>LV <b class="mono">${m.level}</b></span>
               <span class="mono">${m.xp} XP</span>
               <span title="Streak">🔥 ${m.streak}d</span>
@@ -1518,7 +1783,9 @@
     state.bosses = [];
     syncErr = false;
     shownAvatarRank = null;
+    shownClass = null;
     resetGuild();
+    resetPenaltyUI();
     document.title = BASE_TITLE;
     $$(".modal").forEach((m) => m.classList.add("hidden"));
     toggleQuestForm(false);
@@ -1549,6 +1816,7 @@
       loadDungeon();
       showScreen("app");
       toast(`Welcome back, Hunter ${state.profile.hunter_name}.`);
+      checkPenaltyOnEntry();
       afterAppReady();
     } catch (e) {
       if (token !== bootToken) return;
@@ -1635,6 +1903,13 @@
     // Avatar codex
     $("#avatar-portrait").addEventListener("click", openCodex);
 
+    // Penalty quest
+    $("#penalty-timer-btn").addEventListener("click", togglePenaltyTimer);
+    $("#penalty-tasks").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-ptask]");
+      if (b) togglePenaltyTask(Number(b.dataset.ptask));
+    });
+
     // Guild hall
     $("#guild-body").addEventListener("click", onGuildClick);
     $("#guild-body").addEventListener("submit", onGuildSubmit);
@@ -1698,6 +1973,9 @@
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible" || !user || !state.profile) return;
       if (dungeon.endAt && dungeon.endAt <= Date.now()) onTick();
+      if (penalty && penalty.timerEnd) onPenaltyTick();
+      const gap = touchActive(); // the app was left open across days
+      if (gap >= 2) enterPenalty("missed", gap);
       if (pending === 0 && Date.now() - lastFetch > 20000) refetch();
       if (guildUI.guild) scheduleGuildRefresh(500);
     });
@@ -1707,6 +1985,8 @@
   // Init
   // ------------------------------------------------------------------
   function init() {
+    setupPWA();
+    captureTestFlag();
     captureInviteFromURL();
     renderInviteBanner();
     buildRadar();
