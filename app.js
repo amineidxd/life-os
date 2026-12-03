@@ -1,7 +1,8 @@
 /* ==========================================================================
    LIFE OS — app.js
    Personal RPG dashboard wired to Supabase (supabase-js v2 via CDN).
-   Depends on globals from: supabase CDN, config.js, audio.js (SFX).
+   Depends on globals from: supabase CDN, config.js, avatar.js (HunterAvatar),
+   audio.js (SFX).
    ========================================================================== */
 
 (() => {
@@ -282,6 +283,7 @@
   // Profile: XP, levels, stats
   // ------------------------------------------------------------------
   function saveProfile() {
+    scheduleGuildRefresh(); // keep the guild leaderboard in step with my progress
     return enqueue("Profile sync", () => {
       const p = state.profile; // snapshot taken when the write actually runs
       return sb
@@ -350,7 +352,46 @@
     $("#streak").textContent = p.streak;
     $("#streak-unit").textContent = p.streak === 1 ? "DAY" : "DAYS";
 
+    renderAvatar(p.level);
     renderStats();
+  }
+
+  // ------------------------------------------------------------------
+  // Pixel Hunter avatar + Evolution Codex (sprites come from avatar.js)
+  // ------------------------------------------------------------------
+  let shownAvatarRank = null;
+
+  /** Re-renders the header sprite only when the evolution stage changes. */
+  function renderAvatar(level) {
+    const stage = HunterAvatar.stageFor(level);
+    if (stage.rank === shownAvatarRank) return;
+    shownAvatarRank = stage.rank;
+    $("#avatar-sprite").innerHTML = HunterAvatar.render(level, { size: 72 });
+    const portrait = $("#avatar-portrait");
+    portrait.dataset.rank = stage.rank;
+    portrait.title = `${stage.rank}-RANK · ${stage.title}: open Evolution Codex`;
+  }
+
+  function openCodex() {
+    const level = state.profile ? state.profile.level : 1;
+    const current = HunterAvatar.stageFor(level);
+    const idx = HunterAvatar.STAGES.indexOf(current);
+    $("#codex-grid").innerHTML = HunterAvatar.STAGES.map((s, i) => {
+      const locked = i > idx;
+      const active = i === idx;
+      const range = s.max ? `LV ${s.min}–${s.max}` : `LV ${s.min}+`;
+      const tag = active ? "ACTIVE" : locked ? `LOCKED · REACH LV ${s.min}` : "UNLOCKED";
+      return `<div class="codex-stage ${active ? "active" : locked ? "locked" : "unlocked"}">
+        <div class="codex-rank">${s.rank}</div>
+        ${HunterAvatar.render(s.min, { size: 96, silhouette: locked })}
+        <div class="codex-title">${locked ? "???" : s.title}</div>
+        <div class="codex-range">${range}</div>
+        <span class="codex-tag">${tag}</span>
+      </div>`;
+    }).join("");
+    $("#codex-progress").textContent = `STAGE ${idx + 1} / ${HunterAvatar.STAGES.length} · ${current.title}`;
+    SFX.click();
+    openModal("#codex-modal");
   }
 
   // ------------------------------------------------------------------
@@ -719,6 +760,7 @@
       showScreen("app");
       SFX.levelUp();
       toast(`[ SYSTEM ] Player registered: ${state.profile.hunter_name}. Welcome, Hunter.`, "success", 5000);
+      afterAppReady();
     } catch (err) {
       console.error("[LIFE OS] onboarding", err);
       msg.textContent = friendly(err);
@@ -903,8 +945,10 @@
   function showLevelUp(level, prevRank) {
     const ov = $("#levelup");
     const rank = rankFor(level);
+    const stage = HunterAvatar.stageFor(level);
+    $("#lu-avatar").innerHTML = HunterAvatar.render(level, { size: 128 });
     $("#lu-level").textContent = level;
-    $("#lu-rank").textContent = `${rank}-RANK`;
+    $("#lu-rank").textContent = `${rank}-RANK · ${stage.title}`;
     $("#lu-rankup").classList.toggle("hidden", rank === prevRank);
     clearTimeout(luTimer);
     clearTimeout(luHideTimer);
@@ -919,6 +963,440 @@
     clearTimeout(luTimer);
     ov.classList.remove("show");
     luHideTimer = setTimeout(() => ov.classList.add("hidden"), 300);
+  }
+
+  // ------------------------------------------------------------------
+  // Guild hall: Supabase RPCs
+  //   create_guild · preview_guild_by_code · join_guild_by_code
+  //   leave_guild · get_my_guild
+  // ------------------------------------------------------------------
+  const INVITE_KEY = "life_os_pending_invite";
+  const guildUI = { guild: null, loaded: false, error: null, view: null, tab: "create" };
+  let guildRefreshTimer = null;
+  let guildLoadSeq = 0;
+  let pendingPreview = null; // the guild currently offered in the invitation modal
+
+  const CROWN_SVG = `<svg class="lb-crown" viewBox="0 0 24 24" role="img" aria-label="Guild leader"><path d="M3 8l4.5 4L12 4.5 16.5 12 21 8l-2 11H5z"/></svg>`;
+  const COPY_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>`;
+
+  /** RPCs may return a JSON value, a JSON string, or a one-row set. */
+  const parseJSON = (v) => {
+    if (typeof v !== "string") return v;
+    try { return JSON.parse(v); } catch (e) { return null; }
+  };
+  const firstRow = (v) => {
+    const d = parseJSON(v);
+    return parseJSON(Array.isArray(d) ? d[0] ?? null : d ?? null);
+  };
+  const cleanCode = (v) => String(v || "").trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 32);
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const inviteLink = (code) => window.location.origin + window.location.pathname + "?invite=" + code;
+
+  // ---------- pending invite (?invite=CODE) ----------
+  function getPendingInvite() {
+    try { return cleanCode(localStorage.getItem(INVITE_KEY)) || null; } catch (e) { return null; }
+  }
+  function setPendingInvite(code) {
+    try {
+      if (code) localStorage.setItem(INVITE_KEY, code);
+      else localStorage.removeItem(INVITE_KEY);
+    } catch (e) { /* storage blocked */ }
+    renderInviteBanner();
+  }
+  /** Moves ?invite=CODE into localStorage and strips it from the address bar. */
+  function captureInviteFromURL() {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has("invite")) return;
+    const code = cleanCode(params.get("invite"));
+    if (code) setPendingInvite(code);
+    params.delete("invite");
+    const qs = params.toString();
+    history.replaceState(history.state, "", window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash);
+  }
+  function renderInviteBanner() {
+    const code = getPendingInvite();
+    const b = $("#invite-banner");
+    b.classList.toggle("hidden", !code);
+    if (code) {
+      b.innerHTML = `<b>GUILD INVITATION DETECTED:</b> <code>[${esc(code)}]</code> — Sign in or create a Hunter account to join.`;
+    }
+  }
+
+  // ---------- data ----------
+  function normalizeGuild(raw) {
+    const g = firstRow(raw);
+    if (!g || !g.id) return null;
+    let members = parseJSON(g.members);
+    if (!Array.isArray(members)) members = [];
+    members = members
+      .map((m) => {
+        const statSum = num(m.str_stat) + num(m.int_stat) + num(m.dex_stat) + num(m.gld_stat);
+        return {
+          ...m,
+          level: Math.max(1, num(m.level) || 1),
+          xp: num(m.xp),
+          streak: num(m.streak),
+          power: m.power == null ? statSum : num(m.power),
+          is_me: !!m.is_me || (!!user && m.user_id === user.id),
+          is_owner: !!m.is_owner || (!!g.owner_id && m.user_id === g.owner_id),
+        };
+      })
+      .sort((a, b) => b.power - a.power || b.level - a.level || b.xp - a.xp);
+    const total = g.total_power == null ? members.reduce((s, m) => s + m.power, 0) : num(g.total_power);
+    return { ...g, members, total_power: total };
+  }
+
+  async function loadGuild({ quiet = false } = {}) {
+    if (!sb || !user) return;
+    const seq = ++guildLoadSeq;
+    const uid = user.id;
+    if (!guildUI.loaded) renderGuild();
+    try {
+      const { data, error } = await sb.rpc("get_my_guild");
+      if (error) throw error;
+      if (seq !== guildLoadSeq || !user || user.id !== uid) return;
+      guildUI.guild = normalizeGuild(data);
+      guildUI.error = null;
+    } catch (e) {
+      if (seq !== guildLoadSeq) return;
+      console.error("[LIFE OS] guild", e);
+      guildUI.error = friendly(e);
+      if (!quiet) toast(`Guild sync failed: ${guildUI.error}`, "error");
+    }
+    guildUI.loaded = true;
+    renderGuild();
+  }
+
+  /** Debounced leaderboard refresh after my own profile writes land. */
+  function scheduleGuildRefresh(delay = 4000) {
+    if (!guildUI.guild) return;
+    clearTimeout(guildRefreshTimer);
+    guildRefreshTimer = setTimeout(() => chain.then(() => loadGuild({ quiet: true })), delay);
+  }
+
+  // ---------- rendering ----------
+  function renderGuild(force = false) {
+    const body = $("#guild-body");
+    const status = $("#guild-status");
+    const g = guildUI.guild;
+    const view = !guildUI.loaded ? "loading" : g ? "guild" : guildUI.error ? "error" : "forms";
+    // Don't wipe the create/join forms while someone is typing in them.
+    if (view === "forms" && guildUI.view === "forms" && !force) return;
+    guildUI.view = view;
+
+    if (view === "loading") {
+      status.textContent = "SCANNING...";
+      body.innerHTML = `<div class="guild-loading">SCANNING GUILD REGISTRY...</div>`;
+    } else if (view === "error") {
+      status.textContent = "OFFLINE";
+      body.innerHTML = `<div class="empty">
+          <div>Guild registry unreachable: ${esc(guildUI.error)}</div>
+          <button class="btn" data-gact="refresh">Retry</button>
+        </div>`;
+    } else if (view === "forms") {
+      status.textContent = "NO GUILD";
+      body.innerHTML = guildFormsHTML();
+    } else {
+      const n = g.members.length;
+      status.textContent = `${n} ${n === 1 ? "MEMBER" : "MEMBERS"}`;
+      body.innerHTML = guildHallHTML(g);
+    }
+  }
+
+  function guildFormsHTML() {
+    const t = guildUI.tab;
+    return `<p class="guild-intro">Band together with other Hunters. Compare power, levels and streaks on a live guild leaderboard.</p>
+      <div class="seg guild-tabs" role="tablist">
+        <button type="button" class="seg-btn${t === "create" ? " active" : ""}" data-gtab="create" role="tab">Create Guild</button>
+        <button type="button" class="seg-btn${t === "join" ? " active" : ""}" data-gtab="join" role="tab">Join Guild</button>
+      </div>
+      <form class="guild-form${t === "create" ? "" : " hidden"}" data-gform="create" autocomplete="off" novalidate>
+        <div class="field-row">
+          <label class="field"><span>Guild Name</span>
+            <input type="text" name="gname" minlength="2" maxlength="24" placeholder="e.g. Shadow Legion" required></label>
+          <label class="field"><span>Tag</span>
+            <input class="tag" type="text" name="gtag" minlength="2" maxlength="5" placeholder="EXE" required></label>
+        </div>
+        <p class="guild-msg" aria-live="polite"></p>
+        <button type="submit" class="btn btn-primary">Found Guild</button>
+      </form>
+      <form class="guild-form${t === "join" ? "" : " hidden"}" data-gform="join" autocomplete="off" novalidate>
+        <label class="field"><span>Invite Code</span>
+          <input class="code" type="text" name="gcode" maxlength="32" placeholder="EXE-9F2A" required></label>
+        <p class="guild-msg" aria-live="polite"></p>
+        <button type="submit" class="btn btn-primary">Join Guild</button>
+      </form>`;
+  }
+
+  function guildHallHTML(g) {
+    const top = Math.max(1, ...g.members.map((m) => m.power));
+    const myPos = g.members.findIndex((m) => m.is_me) + 1;
+    const rows = g.members
+      .map((m, i) => {
+        const pos = i + 1;
+        const rank = rankFor(m.level);
+        const pct = Math.max(2, (m.power / top) * 100).toFixed(1);
+        return `<li class="lb-row${pos <= 3 ? ` pos-${pos}` : ""}${m.is_me ? " me" : ""}">
+          <span class="lb-pos">#${pos}</span>
+          <span class="lb-avatar">${HunterAvatar.render(m.level, { size: 36 })}</span>
+          <div class="lb-main">
+            <div class="lb-name">
+              <span class="nm">${esc((m.hunter_name || "").trim() || FALLBACK_NAME)}</span>
+              ${m.is_owner ? CROWN_SVG : ""}
+              ${m.is_me ? `<span class="pill-you">YOU</span>` : ""}
+            </div>
+            <div class="lb-meta">
+              <span class="lb-rank r-${rank}">${rank}-RANK</span>
+              <span>LV <b class="mono">${m.level}</b></span>
+              <span class="mono">${m.xp} XP</span>
+              <span title="Streak">🔥 ${m.streak}d</span>
+            </div>
+            <div class="lb-bar" title="${pct}% of the #1 Hunter's power"><div style="width:${pct}%"></div></div>
+          </div>
+          <div class="lb-power"><div class="mono">${m.power}</div><div class="micro">POWER</div></div>
+        </li>`;
+      })
+      .join("");
+    const n = g.members.length;
+    return `<div class="guild-head">
+        <div>
+          <div class="guild-name"><span class="guild-tag">[${esc(g.tag)}]</span>${esc(g.name)}</div>
+          <div class="micro guild-meta">${n} ${n === 1 ? "MEMBER" : "MEMBERS"}${myPos ? ` · YOU ARE #${myPos}` : ""}</div>
+        </div>
+        <div class="guild-power"><div class="micro">TOTAL POWER</div><div class="mono">${g.total_power}</div></div>
+      </div>
+      <div class="guild-invite">
+        <button class="invite-code" data-gact="copy-code" title="Copy invite code">${esc(g.invite_code)}${COPY_SVG}</button>
+        <button class="btn btn-sm" data-gact="copy-link">Copy Invite Link</button>
+        <button class="btn btn-ghost btn-sm" data-gact="refresh">Refresh</button>
+      </div>
+      <ol class="leaderboard">${rows}</ol>
+      <div class="guild-foot"><button class="btn-link" data-gact="leave">Leave Guild</button></div>`;
+  }
+
+  // ---------- actions ----------
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;opacity:0;pointer-events:none";
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (err) { /* ignore */ }
+      ta.remove();
+      return ok;
+    }
+  }
+
+  function setGuildMsg(form, text) {
+    const m = form.querySelector(".guild-msg");
+    if (m) m.textContent = text;
+  }
+
+  async function createGuild(form) {
+    const name = cleanName(form.elements.gname.value);
+    const tag = form.elements.gtag.value.trim().toUpperCase();
+    if (name.length < 2) return setGuildMsg(form, "Guild name must be 2–24 characters.");
+    if (!/^[A-Z]{2,5}$/.test(tag)) return setGuildMsg(form, "Tag must be 2–5 letters (A–Z).");
+    setGuildMsg(form, "");
+    const btn = form.querySelector('[type="submit"]');
+    btn.disabled = true;
+    btn.textContent = "Founding...";
+    try {
+      const { data, error } = await sb.rpc("create_guild", { p_name: name, p_tag: tag });
+      if (error) throw error;
+      const g = firstRow(data) || {};
+      SFX.dungeonClear();
+      toast(`[ GUILD FOUNDED ] [${g.tag || tag}] ${g.name || name}${g.invite_code ? `. Invite code: ${g.invite_code}` : ""}`, "success", 6000);
+      await loadGuild();
+    } catch (e) {
+      setGuildMsg(form, friendly(e));
+      btn.disabled = false;
+      btn.textContent = "Found Guild";
+    }
+  }
+
+  async function joinFromForm(form) {
+    const code = cleanCode(form.elements.gcode.value);
+    if (code.length < 3) return setGuildMsg(form, "Paste a valid invite code, e.g. EXE-9F2A.");
+    setGuildMsg(form, "");
+    const btn = form.querySelector('[type="submit"]');
+    btn.disabled = true;
+    btn.textContent = "Scanning...";
+    const found = await openInvitePreview(code, "form");
+    btn.disabled = false;
+    btn.textContent = "Join Guild";
+    if (!found) setGuildMsg(form, `No guild found for code ${code}.`);
+  }
+
+  /** Looks up a code and shows the [ GUILD INVITATION ] modal. Returns false if not found. */
+  async function openInvitePreview(code, source) {
+    let preview = null;
+    try {
+      const { data, error } = await sb.rpc("preview_guild_by_code", { p_code: code });
+      if (error) throw error;
+      preview = firstRow(data);
+    } catch (e) {
+      toast(`Invitation check failed: ${friendly(e)}`, "error");
+      return source === "form"; // form shows its own message only for "not found"
+    }
+    if (!preview || !preview.id) {
+      if (source === "link") {
+        setPendingInvite(null);
+        toast(`[ SYSTEM ] Invitation ${code} is invalid or has expired.`, "error");
+      }
+      return false;
+    }
+
+    const current = guildUI.guild;
+    if (current && current.id === preview.id) {
+      if (source === "link") setPendingInvite(null);
+      toast(`You're already a member of [${preview.tag}] ${preview.name}.`);
+      return true;
+    }
+
+    pendingPreview = { ...preview, code, source };
+    $("#invite-guild").innerHTML = `<span class="guild-tag">[${esc(preview.tag)}]</span>${esc(preview.name)}`;
+    const n = num(preview.member_count);
+    $("#invite-members").textContent = `${n} ${n === 1 ? "MEMBER" : "MEMBERS"} · CODE ${preview.invite_code || code}`;
+    const warn = $("#invite-warn");
+    warn.classList.toggle("hidden", !current);
+    if (current) warn.textContent = `You are currently in [${current.tag}] ${current.name}. Accepting will leave it.`;
+    const accept = $("#invite-accept");
+    accept.disabled = false;
+    accept.textContent = current ? "Leave & Join" : "Accept Invitation";
+    SFX.timerStart();
+    openModal("#invite-modal");
+    return true;
+  }
+
+  async function acceptInvite() {
+    const p = pendingPreview;
+    if (!p) return;
+    const btn = $("#invite-accept");
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Joining...";
+    try {
+      if (guildUI.guild && guildUI.guild.id !== p.id) {
+        const r = await sb.rpc("leave_guild");
+        if (r.error) throw r.error;
+        guildUI.guild = null;
+      }
+      const { error } = await sb.rpc("join_guild_by_code", { p_code: p.invite_code || p.code });
+      if (error) throw error;
+      pendingPreview = null;
+      setPendingInvite(null);
+      closeModal("#invite-modal");
+      SFX.levelUp();
+      toast(`[ GUILD JOINED ] Welcome to [${p.tag}] ${p.name}.`, "success", 5000);
+      await loadGuild();
+      const card = $(".card-guild");
+      if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) {
+      toast(`Could not join guild: ${friendly(e)}`, "error", 5000);
+      btn.disabled = false;
+      btn.textContent = label;
+      loadGuild({ quiet: true }); // re-sync in case we left the old guild
+    }
+  }
+
+  function declineInvite() {
+    const p = pendingPreview;
+    pendingPreview = null;
+    closeModal("#invite-modal");
+    if (p && p.source === "link") {
+      setPendingInvite(null);
+      toast("Invitation declined.");
+    }
+  }
+
+  async function leaveGuild() {
+    const g = guildUI.guild;
+    if (!g) return;
+    const me = g.members.find((m) => m.is_me);
+    const leaderNote = me && me.is_owner && g.members.length > 1 ? "\nYou are the guild leader." : "";
+    const ok = await confirmBox(
+      "[ Leave Guild ]",
+      `Leave [${g.tag}] ${g.name}?${leaderNote}\nYou can rejoin later with an invite code.`,
+      "Leave Guild"
+    );
+    if (!ok) return;
+    try {
+      const { error } = await sb.rpc("leave_guild");
+      if (error) throw error;
+      guildUI.guild = null;
+      guildUI.tab = "create";
+      renderGuild(true);
+      toast(`You left [${g.tag}] ${g.name}.`);
+    } catch (e) {
+      toast(`Could not leave guild: ${friendly(e)}`, "error");
+    }
+  }
+
+  async function onGuildClick(e) {
+    const tabBtn = e.target.closest("[data-gtab]");
+    if (tabBtn) {
+      guildUI.tab = tabBtn.dataset.gtab;
+      $$("#guild-body [data-gtab]").forEach((b) => b.classList.toggle("active", b === tabBtn));
+      $$("#guild-body [data-gform]").forEach((f) => f.classList.toggle("hidden", f.dataset.gform !== guildUI.tab));
+      const input = $(`#guild-body [data-gform="${guildUI.tab}"] input`);
+      if (input) input.focus();
+      return;
+    }
+    const act = e.target.closest("[data-gact]");
+    if (!act) return;
+    const g = guildUI.guild;
+    switch (act.dataset.gact) {
+      case "refresh":
+        act.disabled = true;
+        await loadGuild();
+        SFX.click();
+        if (guildUI.guild) toast("[ SYSTEM ] Guild leaderboard refreshed.");
+        break;
+      case "copy-link":
+        if (g && (await copyText(inviteLink(g.invite_code)))) toast("Invite link copied. Send it to your allies.", "success");
+        else toast("Could not access the clipboard.", "error");
+        break;
+      case "copy-code":
+        if (g && (await copyText(g.invite_code))) toast(`Invite code ${g.invite_code} copied.`, "success");
+        else toast("Could not access the clipboard.", "error");
+        break;
+      case "leave":
+        leaveGuild();
+        break;
+    }
+  }
+
+  function onGuildSubmit(e) {
+    const form = e.target.closest("[data-gform]");
+    if (!form) return;
+    e.preventDefault();
+    if (form.dataset.gform === "create") createGuild(form);
+    else joinFromForm(form);
+  }
+
+  /** Runs once the dashboard is visible: load the guild, then offer any pending invite. */
+  async function afterAppReady() {
+    await loadGuild({ quiet: true });
+    const code = getPendingInvite();
+    if (code && user) openInvitePreview(code, "link");
+  }
+
+  function resetGuild() {
+    clearTimeout(guildRefreshTimer);
+    guildLoadSeq++;
+    guildUI.guild = null;
+    guildUI.loaded = false;
+    guildUI.error = null;
+    guildUI.view = null;
+    guildUI.tab = "create";
+    pendingPreview = null;
   }
 
   // ------------------------------------------------------------------
@@ -1039,9 +1517,12 @@
     state.quests = [];
     state.bosses = [];
     syncErr = false;
+    shownAvatarRank = null;
+    resetGuild();
     document.title = BASE_TITLE;
     $$(".modal").forEach((m) => m.classList.add("hidden"));
     toggleQuestForm(false);
+    renderInviteBanner(); // a pending invite survives sign-out
   }
 
   async function handleSession(session) {
@@ -1068,6 +1549,7 @@
       loadDungeon();
       showScreen("app");
       toast(`Welcome back, Hunter ${state.profile.hunter_name}.`);
+      afterAppReady();
     } catch (e) {
       if (token !== bootToken) return;
       console.error("[LIFE OS] boot", e);
@@ -1150,6 +1632,15 @@
     $("#name-edit-btn").addEventListener("click", openRenameModal);
     $("#rename-form").addEventListener("submit", submitRename);
 
+    // Avatar codex
+    $("#avatar-portrait").addEventListener("click", openCodex);
+
+    // Guild hall
+    $("#guild-body").addEventListener("click", onGuildClick);
+    $("#guild-body").addEventListener("submit", onGuildSubmit);
+    $("#invite-accept").addEventListener("click", acceptInvite);
+    $("#invite-decline").addEventListener("click", declineInvite);
+
     // Onboarding
     $("#onboard-form").addEventListener("submit", submitOnboarding);
     $("#onboard-signout").addEventListener("click", () => sb && sb.auth.signOut());
@@ -1179,7 +1670,8 @@
     // Modals
     $$(".modal").forEach((m) =>
       m.addEventListener("click", (e) => {
-        if (m.id === "onboard-modal") return; // must be completed (or signed out of)
+        // Onboarding must be completed; invitations need an explicit Accept/Decline.
+        if (m.id === "onboard-modal" || m.id === "invite-modal") return;
         if (e.target === m || e.target.closest("[data-close]")) {
           if (m.id === "confirm-modal") settleConfirm(false);
           else closeModal(`#${m.id}`);
@@ -1198,6 +1690,7 @@
       if (!$("#confirm-modal").classList.contains("hidden")) return settleConfirm(false);
       if (!$("#boss-modal").classList.contains("hidden")) return closeModal("#boss-modal");
       if (!$("#rename-modal").classList.contains("hidden")) return closeModal("#rename-modal");
+      if (!$("#codex-modal").classList.contains("hidden")) return closeModal("#codex-modal");
       if (!$("#quest-form").classList.contains("hidden")) toggleQuestForm(false);
     });
 
@@ -1206,6 +1699,7 @@
       if (document.visibilityState !== "visible" || !user || !state.profile) return;
       if (dungeon.endAt && dungeon.endAt <= Date.now()) onTick();
       if (pending === 0 && Date.now() - lastFetch > 20000) refetch();
+      if (guildUI.guild) scheduleGuildRefresh(500);
     });
   }
 
@@ -1213,6 +1707,8 @@
   // Init
   // ------------------------------------------------------------------
   function init() {
+    captureInviteFromURL();
+    renderInviteBanner();
     buildRadar();
     bindUI();
     renderMute();

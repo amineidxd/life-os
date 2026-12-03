@@ -792,14 +792,230 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .toast-error::before { content: "[ ERROR ] "; color: var(--danger); font-weight: 700; letter-spacing: 0.08em; }
 .toast-success { border-left-color: var(--ok); }
 
+/* ==========================================================================
+   PIXEL HUNTER AVATAR
+   ========================================================================== */
+.hunter-avatar { display: block; overflow: visible; image-rendering: pixelated; }
+.hunter-avatar .av-body { transform-box: view-box; }
+.hunter-avatar.av-anim .av-body { animation: avFloat 2.6s ease-in-out infinite; }
+@keyframes avFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.6px); } }
+.hunter-avatar.av-anim .av-shadow { animation: avShadow 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes avShadow { 50% { transform: scaleX(0.82); opacity: 0.35; } }
+
+.hunter-avatar .av-spark { opacity: 0; animation: avTwinkle 1.9s steps(3, end) infinite; }
+@keyframes avTwinkle { 0%, 100% { opacity: 0; } 45% { opacity: 1; } 70% { opacity: 0.4; } }
+.hunter-avatar .av-flame { opacity: 0; transform-box: view-box; animation: avFlame 1.3s steps(4, end) infinite; }
+@keyframes avFlame {
+  0% { opacity: 0; transform: translateY(0); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-3px); }
+}
+.hunter-avatar .av-ring { transform-box: fill-box; transform-origin: center; animation: avRing 2.2s ease-in-out infinite; }
+@keyframes avRing { 0%, 100% { opacity: 0.35; transform: scale(0.9); } 50% { opacity: 0.95; transform: scale(1.06); } }
+
+/* rank auras */
+.av-E { filter: drop-shadow(0 0 1px rgba(160, 180, 210, 0.35)); }
+.av-D { filter: drop-shadow(0 0 2px rgba(150, 220, 255, 0.35)); }
+.av-C { filter: drop-shadow(0 0 3px rgba(0, 212, 255, 0.55)); }
+.av-B { filter: drop-shadow(0 0 4px rgba(0, 212, 255, 0.65)); }
+.av-A { filter: drop-shadow(0 0 4px rgba(123, 108, 255, 0.7)) drop-shadow(0 0 8px rgba(0, 212, 255, 0.3)); }
+.av-S { filter: drop-shadow(0 0 4px rgba(169, 123, 255, 0.85)) drop-shadow(0 0 10px rgba(107, 63, 214, 0.55)); }
+.av-anim.av-A, .av-anim.av-S { animation: avAura 2.2s ease-in-out infinite; }
+@keyframes avAura { 50% { filter: drop-shadow(0 0 6px rgba(169, 123, 255, 0.95)) drop-shadow(0 0 14px rgba(0, 212, 255, 0.45)); } }
+.av-sil { filter: none; opacity: 0.9; }
+
+/* header portrait */
+.portrait {
+  --pc: var(--cyan);
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--pc) 55%, transparent);
+  border-radius: 3px;
+  background:
+    radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--pc) 20%, transparent), transparent 70%),
+    linear-gradient(rgba(0, 212, 255, 0.06) 1px, transparent 1px) 0 0 / 6px 6px,
+    #060B16;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--pc) 35%, transparent), inset 0 0 14px rgba(0, 0, 0, 0.6);
+  transition: box-shadow 0.2s, transform 0.12s;
+}
+.portrait::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--pc), var(--pc)) top left / 10px 2px,
+    linear-gradient(var(--pc), var(--pc)) top left / 2px 10px,
+    linear-gradient(var(--pc), var(--pc)) bottom right / 10px 2px,
+    linear-gradient(var(--pc), var(--pc)) bottom right / 2px 10px;
+  background-repeat: no-repeat;
+}
+.portrait:hover { box-shadow: 0 0 24px color-mix(in srgb, var(--pc) 60%, transparent), inset 0 0 14px rgba(0, 0, 0, 0.6); }
+.portrait:active { transform: scale(0.96); }
+.portrait:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+.portrait[data-rank="E"] { --pc: #8C9BB5; }
+.portrait[data-rank="D"] { --pc: #9FE3FF; }
+.portrait[data-rank="C"] { --pc: #00D4FF; }
+.portrait[data-rank="B"] { --pc: #3FB8FF; }
+.portrait[data-rank="A"] { --pc: #7B6CFF; }
+.portrait[data-rank="S"] { --pc: #A97BFF; }
+.portrait-sprite { display: block; line-height: 0; }
+
+/* level-up sprite */
+.lu-avatar { display: grid; place-items: center; margin: 6px 0 2px; line-height: 0; }
+.lu-avatar .hunter-avatar { width: 128px; height: 128px; }
+.levelup.show .lu-avatar { animation: luSprite 0.7s cubic-bezier(0.18, 1.4, 0.4, 1); }
+@keyframes luSprite { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.lu-stage { font-weight: 700; letter-spacing: 0.3em; color: var(--text); margin-top: 2px; }
+.lu-rankup { animation: blink 0.6s steps(2) 3; }
+
+/* ---------- Evolution codex ---------- */
+.codex-card { max-width: 980px; }
+.codex-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.codex-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.codex-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 8px 12px;
+  border: 1px solid var(--cyan-line);
+  border-radius: 2px;
+  background: rgba(5, 10, 20, 0.6);
+  text-align: center;
+}
+.codex-stage .hunter-avatar { width: 96px; height: 96px; }
+.codex-rank { font-size: 1.4rem; font-weight: 700; line-height: 1; color: var(--cyan); text-shadow: 0 0 10px var(--cyan-glow); }
+.codex-title { font-weight: 700; letter-spacing: 0.12em; font-size: 0.85rem; min-height: 2.4em; display: flex; align-items: center; }
+.codex-range { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); }
+.codex-tag { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.16em; padding: 2px 8px; border: 1px solid currentColor; border-radius: 2px; color: var(--muted); }
+.codex-stage.active { border-color: var(--cyan); background: var(--cyan-soft); box-shadow: 0 0 20px rgba(0, 212, 255, 0.2), inset 0 0 20px rgba(0, 212, 255, 0.06); }
+.codex-stage.active .codex-tag { color: #021018; background: var(--cyan); border-color: var(--cyan); }
+.codex-stage.unlocked .codex-tag { color: var(--ok); }
+.codex-stage.locked { border-style: dashed; }
+.codex-stage.locked .codex-rank, .codex-stage.locked .codex-title { color: var(--dim); text-shadow: none; }
+.codex-stage.locked .codex-title { letter-spacing: 0.3em; }
+
+/* ---------- Guild hall ---------- */
+.guild-body { display: flex; flex-direction: column; gap: 14px; }
+.guild-intro { color: var(--muted); font-weight: 500; }
+.guild-tabs { display: flex; width: 100%; }
+.guild-tabs .seg-btn { flex: 1; }
+.guild-form { display: flex; flex-direction: column; gap: 12px; }
+.guild-form .field-row { grid-template-columns: 1fr 120px; }
+.guild-form input.code { font-family: var(--mono); letter-spacing: 0.12em; text-transform: uppercase; }
+.guild-form input.tag { text-transform: uppercase; letter-spacing: 0.16em; }
+.guild-msg { color: var(--danger); font-weight: 600; font-size: 0.9rem; min-height: 0; }
+.guild-msg:empty { display: none; }
+
+.guild-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
+.guild-name { font-size: 1.35rem; font-weight: 700; letter-spacing: 0.04em; line-height: 1.15; word-break: break-word; }
+.guild-tag { font-family: var(--mono); color: var(--cyan); text-shadow: 0 0 10px var(--cyan-glow); margin-right: 4px; }
+.guild-meta { margin-top: 4px; }
+.guild-power { text-align: right; flex-shrink: 0; }
+.guild-power .mono { font-size: 1.6rem; font-weight: 700; color: var(--gold); text-shadow: 0 0 12px rgba(255, 200, 87, 0.4); line-height: 1.1; }
+.guild-invite { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.guild-invite .btn { flex: 1 1 auto; }
+.invite-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 1px dashed var(--cyan);
+  border-radius: 2px;
+  background: rgba(0, 212, 255, 0.06);
+  color: var(--cyan);
+  font-family: var(--mono);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  font-size: 0.85rem;
+}
+.invite-code:hover { background: var(--cyan-soft); box-shadow: 0 0 12px var(--cyan-glow); }
+.invite-code svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
+
+.leaderboard { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.lb-row {
+  --lc: var(--cyan-line);
+  display: grid;
+  grid-template-columns: 34px 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 8px 8px;
+  border: 1px solid rgba(0, 212, 255, 0.1);
+  border-left: 3px solid var(--lc);
+  border-radius: 2px;
+  background: rgba(5, 10, 20, 0.55);
+}
+.lb-row.pos-1 { --lc: var(--gold); background: linear-gradient(90deg, rgba(255, 200, 87, 0.08), rgba(5, 10, 20, 0.55) 60%); }
+.lb-row.pos-2 { --lc: #C9D4E5; background: linear-gradient(90deg, rgba(201, 212, 229, 0.06), rgba(5, 10, 20, 0.55) 60%); }
+.lb-row.pos-3 { --lc: var(--cyan); background: linear-gradient(90deg, rgba(0, 212, 255, 0.07), rgba(5, 10, 20, 0.55) 60%); }
+.lb-row.me { border-color: rgba(0, 212, 255, 0.35); border-left-color: var(--lc); box-shadow: inset 0 0 18px rgba(0, 212, 255, 0.06); }
+.lb-pos { font-family: var(--mono); font-weight: 700; font-size: 1rem; color: var(--muted); text-align: center; }
+.pos-1 .lb-pos { color: var(--gold); text-shadow: 0 0 10px rgba(255, 200, 87, 0.6); }
+.pos-2 .lb-pos { color: #DDE6F3; }
+.pos-3 .lb-pos { color: var(--cyan); text-shadow: 0 0 10px var(--cyan-glow); }
+.lb-avatar { display: grid; place-items: center; width: 44px; height: 44px; background: #060B16; border: 1px solid rgba(0, 212, 255, 0.15); border-radius: 2px; line-height: 0; }
+.lb-main { min-width: 0; }
+.lb-name { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 1.02rem; min-width: 0; }
+.lb-name .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-crown { width: 16px; height: 16px; flex-shrink: 0; fill: var(--gold); filter: drop-shadow(0 0 4px rgba(255, 200, 87, 0.7)); }
+.pill-you { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.16em; padding: 1px 6px; border-radius: 10px; background: var(--cyan); color: #021018; flex-shrink: 0; }
+.lb-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; font-size: 0.78rem; font-weight: 600; color: var(--muted); }
+.lb-meta .mono { font-size: 0.72rem; }
+.lb-rank { font-weight: 700; letter-spacing: 0.1em; }
+.lb-rank.r-E { color: #8C9BB5; } .lb-rank.r-D { color: #6DFFB8; } .lb-rank.r-C { color: #00D4FF; }
+.lb-rank.r-B { color: #5B8CFF; } .lb-rank.r-A { color: #B06DFF; } .lb-rank.r-S { color: var(--gold); }
+.lb-bar { height: 3px; margin-top: 6px; background: rgba(255, 255, 255, 0.05); border-radius: 1px; overflow: hidden; }
+.lb-bar > div { height: 100%; background: var(--lc); box-shadow: 0 0 8px var(--lc); transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1); }
+.lb-row:not(.pos-1):not(.pos-2):not(.pos-3) .lb-bar > div { background: rgba(0, 212, 255, 0.55); box-shadow: none; }
+.lb-power { text-align: right; }
+.lb-power .mono { font-weight: 700; font-size: 1.05rem; }
+.lb-power .micro { font-size: 0.58rem; }
+.guild-foot { display: flex; justify-content: flex-end; }
+.btn-link { background: none; border: 0; color: var(--dim); font-weight: 700; letter-spacing: 0.14em; font-size: 0.72rem; text-transform: uppercase; padding: 6px 4px; }
+.btn-link:hover { color: var(--danger); }
+.guild-loading { color: var(--muted); text-align: center; padding: 16px; letter-spacing: 0.2em; font-weight: 700; }
+
+/* ---------- Invites ---------- */
+.invite-banner {
+  margin: -8px 0 18px;
+  padding: 10px 12px;
+  border: 1px solid var(--cyan);
+  border-radius: 2px;
+  background: rgba(0, 212, 255, 0.08);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.92rem;
+  text-align: center;
+  box-shadow: 0 0 16px rgba(0, 212, 255, 0.25), inset 0 0 12px rgba(0, 212, 255, 0.08);
+  animation: invitePulse 2.2s ease-in-out infinite;
+}
+.invite-banner b { color: var(--cyan); letter-spacing: 0.1em; }
+.invite-banner code { font-family: var(--mono); color: var(--cyan); }
+@keyframes invitePulse { 50% { box-shadow: 0 0 26px rgba(0, 212, 255, 0.45), inset 0 0 16px rgba(0, 212, 255, 0.12); } }
+.invite-card { max-width: 440px; text-align: center; overflow: hidden; }
+.invite-card .auth-lead { margin: 0; }
+.invite-guild { font-size: 1.6rem; font-weight: 700; letter-spacing: 0.04em; word-break: break-word; }
+.invite-members { margin-top: -8px; }
+.invite-warn { color: var(--gold); font-weight: 600; font-size: 0.92rem; }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 900px) {
   .grid { display: flex; flex-direction: column; }
   .col { display: contents; }
   .card-quests { order: 1; }
   .card-bosses { order: 2; }
-  .card-dungeon { order: 3; }
-  .card-stats { order: 4; }
+  .card-guild { order: 3; }
+  .card-dungeon { order: 4; }
+  .card-stats { order: 5; }
+  .codex-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 520px) {
@@ -810,8 +1026,17 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
   .sync span#sync-label { display: none; }
   .sync { padding: 6px; }
   .hunter-row { gap: 12px; }
-  .rank-badge { width: 56px; height: 56px; }
-  .rank-letter { font-size: 1.7rem; }
+  .hunter-row { gap: 10px; }
+  .portrait { width: 64px; height: 64px; }
+  .portrait .hunter-avatar { width: 56px; height: 56px; }
+  .rank-badge { width: 44px; height: 44px; }
+  .rank-letter { font-size: 1.35rem; }
+  .rank-sub { font-size: 0.5rem; letter-spacing: 0.15em; }
+  .codex-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .codex-stage .hunter-avatar { width: 80px; height: 80px; }
+  .lb-row { grid-template-columns: 26px 40px minmax(0, 1fr) auto; gap: 8px; padding-right: 10px; }
+  .lb-avatar { width: 40px; height: 40px; }
+  .guild-form .field-row { grid-template-columns: 1fr 96px; }
   .hunter-name { font-size: 1.5rem; }
   .streak-num { font-size: 1.5rem; }
   .q-del, .boss .icon-btn { opacity: 0.7; }

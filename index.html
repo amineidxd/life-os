@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
   <div class="bg-grid" aria-hidden="true"></div>
@@ -40,6 +40,7 @@
       <div class="scanline" aria-hidden="true"></div>
       <div class="auth-sys">[ SYSTEM AWAKENING ]</div>
       <p class="auth-lead">You have acquired the qualifications to be a <b>Player</b>.<br>Will you accept?</p>
+      <div class="invite-banner hidden" id="invite-banner" role="status"></div>
 
       <div class="seg auth-tabs" role="tablist">
         <button type="button" class="seg-btn active" data-mode="signin" role="tab">Sign In</button>
@@ -80,6 +81,9 @@
       </div>
 
       <div class="hunter-row">
+        <button class="portrait" id="avatar-portrait" data-rank="E" aria-label="Open Hunter Evolution Codex" title="Hunter Evolution Codex">
+          <span class="portrait-sprite" id="avatar-sprite"></span>
+        </button>
         <div class="rank-badge" id="rank-badge" data-rank="E">
           <span class="rank-letter" id="rank-letter">E</span>
           <span class="rank-sub">RANK</span>
@@ -216,6 +220,15 @@
             <button class="btn" id="boss-add-btn">+ Add Boss</button>
           </div>
         </section>
+
+        <!-- GUILD HALL -->
+        <section class="hud card card-guild">
+          <div class="card-head">
+            <h2 class="card-title">Guild Hall</h2>
+            <span class="micro" id="guild-status">SCANNING...</span>
+          </div>
+          <div id="guild-body" class="guild-body"></div>
+        </section>
       </div>
     </main>
 
@@ -294,6 +307,36 @@
     </form>
   </div>
 
+  <!-- ============ EVOLUTION CODEX MODAL ============ -->
+  <div class="modal hidden" id="codex-modal" role="dialog" aria-modal="true" aria-labelledby="codex-title">
+    <div class="modal-card hud codex-card">
+      <div class="codex-head">
+        <h2 class="card-title" id="codex-title">[ Hunter Evolution Codex ]</h2>
+        <span class="micro" id="codex-progress"></span>
+      </div>
+      <div class="codex-grid" id="codex-grid"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close>Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ GUILD INVITATION MODAL ============ -->
+  <div class="modal hidden" id="invite-modal" role="dialog" aria-modal="true" aria-labelledby="invite-title">
+    <div class="modal-card hud invite-card">
+      <div class="scanline" aria-hidden="true"></div>
+      <div class="auth-sys" id="invite-title">[ GUILD INVITATION ]</div>
+      <p class="auth-lead">You have been summoned to join</p>
+      <div class="invite-guild" id="invite-guild"></div>
+      <div class="micro invite-members" id="invite-members"></div>
+      <p class="invite-warn hidden" id="invite-warn"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="invite-decline">Decline</button>
+        <button type="button" class="btn btn-primary" id="invite-accept">Accept Invitation</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ CONFIRM MODAL ============ -->
   <div class="modal hidden" id="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
     <div class="modal-card hud">
@@ -312,9 +355,10 @@
     <div class="lu-inner">
       <div class="lu-sys">[ SYSTEM ]</div>
       <div class="lu-title">LEVEL UP</div>
+      <div class="lu-avatar" id="lu-avatar"></div>
       <div class="lu-level mono">LV <span id="lu-level">2</span></div>
       <div class="lu-rank" id="lu-rank">E-RANK</div>
-      <div class="lu-rankup hidden" id="lu-rankup">RANK ADVANCEMENT</div>
+      <div class="lu-rankup hidden" id="lu-rankup">RANK EVOLUTION UNLOCKED!</div>
       <div class="lu-hint micro">TAP TO DISMISS</div>
     </div>
   </div>
@@ -323,7 +367,8 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
-  <script src="audio.js"></script>
-  <script src="app.js"></script>
+  <script src="avatar.js?v=3"></script>
+  <script src="audio.js?v=3"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>
