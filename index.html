@@ -86,7 +86,12 @@
         </div>
         <div class="hunter-info">
           <div class="micro">HUNTER</div>
-          <div class="hunter-name" id="hunter-name">AMINEXD</div>
+          <div class="name-line">
+            <div class="hunter-name" id="hunter-name">&mdash;</div>
+            <button class="icon-btn name-edit" id="name-edit-btn" aria-label="Edit hunter name" title="Rename hunter">
+              <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>
+            </button>
+          </div>
           <div class="hunter-meta">
             <span class="lv">LV <b id="level">1</b></span>
             <span class="rank-text" id="rank-text">E-RANK</span>
@@ -232,6 +237,59 @@
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" data-close>Cancel</button>
         <button type="submit" class="btn btn-primary">Summon Boss</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ============ ONBOARDING MODAL (first login, no profile yet) ============ -->
+  <div class="modal hidden" id="onboard-modal" role="dialog" aria-modal="true" aria-labelledby="onboard-title">
+    <form class="modal-card hud onboard-card" id="onboard-form" autocomplete="off" novalidate>
+      <div class="scanline" aria-hidden="true"></div>
+      <div class="auth-sys" id="onboard-title">[ SYSTEM AWAKENING ]</div>
+      <p class="auth-lead">A new Player has been detected.<br>Register your designation to begin.</p>
+
+      <label class="field">
+        <span>Hunter Name</span>
+        <input type="text" id="onboard-name" maxlength="24" required placeholder="Enter your Hunter codename">
+      </label>
+
+      <fieldset class="loadout">
+        <legend class="micro">Starter Loadout</legend>
+        <label class="loadout-card">
+          <input type="radio" name="loadout" value="blank" checked>
+          <span class="loadout-body">
+            <span class="loadout-name">Blank Slate <em>Recommended</em></span>
+            <span class="loadout-desc">0 quests, 0 bosses. Build your own system from scratch.</span>
+          </span>
+        </label>
+        <label class="loadout-card">
+          <input type="radio" name="loadout" value="starter">
+          <span class="loadout-body">
+            <span class="loadout-name">General Starter Pack</span>
+            <span class="loadout-desc">3 quests: Workout / Movement · Deep Focus Study / Work · Build or Practice a Skill. 1 boss: Complete First 7-Day Streak.</span>
+          </span>
+        </label>
+      </fieldset>
+
+      <p class="auth-foot err" id="onboard-msg" aria-live="polite"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="onboard-signout">Sign Out</button>
+        <button type="submit" class="btn btn-primary" id="onboard-submit">[ Accept ]</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ============ RENAME MODAL ============ -->
+  <div class="modal hidden" id="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title">
+    <form class="modal-card hud" id="rename-form" autocomplete="off">
+      <h2 class="card-title" id="rename-title">[ Hunter Designation ]</h2>
+      <label class="field">
+        <span>Hunter Name</span>
+        <input type="text" id="rename-input" maxlength="24" required placeholder="Enter your Hunter codename">
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
       </div>
     </form>
   </div>

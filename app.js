@@ -14,25 +14,23 @@
   const STAT_COL = { STR: "str_stat", INT: "int_stat", DEX: "dex_stat", GLD: "gld_stat" };
   const DUNGEON_STATS = ["INT", "DEX", "GLD"];
 
-  const DEFAULT_NAME = "AMINEXD";
+  const FALLBACK_NAME = "HUNTER"; // display-only fallback if a profile has no name
+  const NAME_MAX = 24;
   const QUEST_STAT_GAIN = 1;   // stat points per completed quest
   const BOSS_DAMAGE = 20;
   const DUNGEON_XP = 25;
   const DUNGEON_STAT_GAIN = 2;
   const STREAK_MIN = 3;        // quests needed to keep the streak alive
 
-  const STARTER_QUESTS = [
-    { title: "Morning Run (10+ min non-stop)", xp_reward: 25, stat_type: "STR" },
-    { title: "Push-Up Set (Beat yesterday's reps)", xp_reward: 15, stat_type: "STR" },
-    { title: "Uni Econ / C Programming Session (45m)", xp_reward: 30, stat_type: "INT" },
-    { title: "Build or Ship Code (1 hour)", xp_reward: 30, stat_type: "DEX" },
-    { title: "Send 2 Client Pitches or Demo Updates", xp_reward: 25, stat_type: "GLD" },
-  ];
-  const STARTER_BOSSES = [
-    "First Paid Client (250 MAD)",
-    "15-Minute Non-Stop Run",
-    "10 Clean Push-Ups",
-  ];
+  // Optional "General Starter Pack" offered during onboarding. Generic on purpose.
+  const STARTER_PACK = {
+    quests: [
+      { title: "Workout / Movement (30m)", xp_reward: 25, stat_type: "STR" },
+      { title: "Deep Focus Study / Work (45m)", xp_reward: 30, stat_type: "INT" },
+      { title: "Build or Practice a Skill (30m)", xp_reward: 25, stat_type: "DEX" },
+    ],
+    bosses: [{ title: "Complete First 7-Day Streak", max_hp: 100, xp_reward: 100 }],
+  };
 
   const xpNeeded = (level) => 100 * level;
   function rankFor(level) {
@@ -174,7 +172,7 @@
   function normalizeProfile(p) {
     return {
       ...p,
-      hunter_name: p.hunter_name || DEFAULT_NAME,
+      hunter_name: (p.hunter_name || "").trim() || FALLBACK_NAME,
       xp: Math.max(0, p.xp ?? 0),
       level: Math.max(1, p.level ?? 1),
       streak: Math.max(0, p.streak ?? 0),
@@ -185,10 +183,11 @@
     };
   }
 
-  async function createProfile() {
+  /** Creates the profile row with the hunter's chosen name (overrides any DB default). */
+  async function createProfile(hunterName) {
     const row = {
       id: user.id,
-      hunter_name: DEFAULT_NAME,
+      hunter_name: hunterName,
       xp: 0,
       level: 1,
       streak: 0,
@@ -200,9 +199,15 @@
     };
     const { data, error } = await sb.from("profiles").insert(row).select().single();
     if (error) {
-      // Another tab / a DB trigger may have created it first: just read it.
+      // Row appeared meanwhile (another tab, or a DB trigger on sign-up):
+      // keep it, but apply the name the hunter just chose.
       if (error.code === "23505") {
-        const r = await sb.from("profiles").select("*").eq("id", user.id).single();
+        const r = await sb
+          .from("profiles")
+          .update({ hunter_name: hunterName, updated_at: new Date().toISOString() })
+          .eq("id", user.id)
+          .select()
+          .single();
         if (r.error) throw r.error;
         return r.data;
       }
@@ -211,15 +216,16 @@
     return data;
   }
 
-  async function seedStarters() {
-    const quests = STARTER_QUESTS.map((q) => ({ id: uuid(), user_id: user.id, completed: false, ...q }));
-    const bosses = STARTER_BOSSES.map((title) => ({
+  /** Seeds the optional General Starter Pack. Blank Slate seeds nothing. */
+  async function seedStarterPack() {
+    const quests = STARTER_PACK.quests.map((q) => ({ id: uuid(), user_id: user.id, completed: false, ...q }));
+    const bosses = STARTER_PACK.bosses.map((b) => ({
       id: uuid(),
       user_id: user.id,
-      title,
-      current_hp: 100,
-      max_hp: 100,
-      xp_reward: 100,
+      title: b.title,
+      current_hp: b.max_hp,
+      max_hp: b.max_hp,
+      xp_reward: b.xp_reward,
       cleared: false,
     }));
     const [rq, rb] = await Promise.all([
@@ -231,25 +237,17 @@
     return [rq.data || quests, rb.data || bosses];
   }
 
+  /**
+   * Loads the signed-in hunter. Existing profiles and their quests/bosses are
+   * only ever read here, never overwritten. Returns null when the user has no
+   * profile row yet, which means onboarding is needed.
+   */
   async function fetchAll() {
     const { data: prof, error } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
     if (error) throw error;
-
-    let seeded = false;
-    const profile = prof || (await createProfile());
-    let [quests, bosses] = await Promise.all([fetchTable("quests"), fetchTable("bosses")]);
-
-    // Seed starters for a brand-new hunter. Also covers the case where a DB
-    // trigger created the profile row on sign-up but nothing else.
-    const seedKey = `lifeos.seeded.${user.id}`;
-    const pristine = (profile.level ?? 1) === 1 && (profile.xp ?? 0) === 0;
-    if (!quests.length && !bosses.length && (!prof || (pristine && !localStorage.getItem(seedKey)))) {
-      [quests, bosses] = await seedStarters();
-      seeded = true;
-    }
-    localStorage.setItem(seedKey, "1");
-
-    return { profile: normalizeProfile(profile), quests, bosses, seeded };
+    if (!prof) return null;
+    const [quests, bosses] = await Promise.all([fetchTable("quests"), fetchTable("bosses")]);
+    return { profile: normalizeProfile(prof), quests, bosses };
   }
 
   function apply(data) {
@@ -267,7 +265,7 @@
     renderSync();
     try {
       const data = await fetchAll();
-      if (v !== mutationVersion || !user) return;
+      if (v !== mutationVersion || !user || !data) return;
       apply(data);
       syncErr = false;
       renderAll();
@@ -481,7 +479,10 @@
         </li>`
           )
           .join("")
-      : `<li class="empty">No active quests. The System awaits your orders.</li>`;
+      : `<li class="empty">
+          <div>No quests yet. The System awaits your orders.</div>
+          <button class="btn" data-act="first-quest">+ Add First Quest</button>
+        </li>`;
 
     const done = qs.filter((q) => q.completed).length;
     $("#quest-count").textContent = `${done}/${qs.length}`;
@@ -599,7 +600,10 @@
     const cleared = state.bosses.filter((b) => b.cleared);
     $("#boss-list").innerHTML = state.bosses.length
       ? [...active, ...cleared].map(bossHTML).join("")
-      : `<li class="empty">No bosses on the radar. Summon a new challenge.</li>`;
+      : `<li class="empty">
+          <div>No bosses on the radar. Name a big goal and raid it.</div>
+          <button class="btn" data-act="first-boss">+ Add First Boss</button>
+        </li>`;
     $("#boss-count").textContent = `${active.length} ACTIVE · ${cleared.length} CLEARED`;
   }
 
@@ -656,6 +660,93 @@
     SFX.bossHit();
     toast(`[ WARNING ] Boss detected: ${title}`);
     enqueue("Add boss", () => sb.from("bosses").insert(b));
+  }
+
+  function openBossModal() {
+    $("#boss-form").reset();
+    openModal("#boss-modal");
+  }
+
+  // ------------------------------------------------------------------
+  // Hunter name: onboarding + rename
+  // ------------------------------------------------------------------
+  /** Trims, collapses spaces and caps the length. Returns "" if unusable. */
+  const cleanName = (v) => String(v || "").replace(/\s+/g, " ").trim().slice(0, NAME_MAX);
+
+  function showOnboarding() {
+    $("#onboard-form").reset();
+    $("#onboard-msg").textContent = "";
+    $("#onboard-submit").disabled = false;
+    $("#onboard-submit").textContent = "[ Accept ]";
+    showScreen("boot");
+    setBoot("AWAITING PLAYER REGISTRATION...");
+    openModal("#onboard-modal");
+  }
+
+  async function submitOnboarding(e) {
+    e.preventDefault();
+    const name = cleanName($("#onboard-name").value);
+    const msg = $("#onboard-msg");
+    if (!name) {
+      msg.textContent = "A Hunter needs a name.";
+      return $("#onboard-name").focus();
+    }
+    const loadout = ($("#onboard-form").elements.loadout || {}).value === "starter" ? "starter" : "blank";
+    const btn = $("#onboard-submit");
+    btn.disabled = true;
+    btn.textContent = "[ Registering... ]";
+    msg.textContent = "";
+    const token = bootToken;
+
+    try {
+      const profile = await createProfile(name);
+      let quests = [];
+      let bosses = [];
+      // Only seed when the account really has nothing, so nothing is ever duplicated.
+      if (loadout === "starter") {
+        const [existingQ, existingB] = await Promise.all([fetchTable("quests"), fetchTable("bosses")]);
+        if (!existingQ.length && !existingB.length) [quests, bosses] = await seedStarterPack();
+        else [quests, bosses] = [existingQ, existingB];
+      } else {
+        [quests, bosses] = await Promise.all([fetchTable("quests"), fetchTable("bosses")]);
+      }
+      if (token !== bootToken) return;
+
+      apply({ profile: normalizeProfile(profile), quests, bosses });
+      closeModal("#onboard-modal");
+      renderAll();
+      loadDungeon();
+      showScreen("app");
+      SFX.levelUp();
+      toast(`[ SYSTEM ] Player registered: ${state.profile.hunter_name}. Welcome, Hunter.`, "success", 5000);
+    } catch (err) {
+      console.error("[LIFE OS] onboarding", err);
+      msg.textContent = friendly(err);
+      btn.disabled = false;
+      btn.textContent = "[ Accept ]";
+    }
+  }
+
+  function openRenameModal() {
+    if (!state.profile) return;
+    $("#rename-input").value = state.profile.hunter_name;
+    openModal("#rename-modal");
+    setTimeout(() => $("#rename-input").select(), 40);
+  }
+
+  function submitRename(e) {
+    e.preventDefault();
+    const name = cleanName($("#rename-input").value);
+    if (!name) return $("#rename-input").focus();
+    closeModal("#rename-modal");
+    if (name === state.profile.hunter_name) return;
+    state.profile.hunter_name = name;
+    renderProfile();
+    SFX.click();
+    toast(`[ SYSTEM ] Hunter designation updated: ${name}`);
+    enqueue("Rename hunter", () =>
+      sb.from("profiles").update({ hunter_name: name, updated_at: new Date().toISOString() }).eq("id", user.id)
+    );
   }
 
   // ------------------------------------------------------------------
@@ -971,15 +1062,12 @@
     try {
       const data = await fetchAll();
       if (token !== bootToken) return;
+      if (!data) return showOnboarding(); // first login: no profile row yet
       apply(data);
       renderAll();
       loadDungeon();
       showScreen("app");
-      if (data.seeded) {
-        toast(`[ SYSTEM ] Player registered: ${state.profile.hunter_name}. Daily quests assigned.`, "success", 5000);
-      } else {
-        toast(`Welcome back, Hunter ${state.profile.hunter_name}.`);
-      }
+      toast(`Welcome back, Hunter ${state.profile.hunter_name}.`);
     } catch (e) {
       if (token !== bootToken) return;
       console.error("[LIFE OS] boot", e);
@@ -1033,6 +1121,7 @@
 
     // Quests
     $("#quest-list").addEventListener("click", (e) => {
+      if (e.target.closest('[data-act="first-quest"]')) return toggleQuestForm(true);
       const li = e.target.closest(".quest");
       if (!li) return;
       const id = li.dataset.id;
@@ -1046,6 +1135,7 @@
 
     // Bosses
     $("#boss-list").addEventListener("click", (e) => {
+      if (e.target.closest('[data-act="first-boss"]')) return openBossModal();
       const li = e.target.closest(".boss");
       if (!li) return;
       const id = li.dataset.id;
@@ -1053,11 +1143,16 @@
       const atk = e.target.closest('[data-act="attack"]');
       if (atk) attackBoss(id, li, atk);
     });
-    $("#boss-add-btn").addEventListener("click", () => {
-      $("#boss-form").reset();
-      openModal("#boss-modal");
-    });
+    $("#boss-add-btn").addEventListener("click", openBossModal);
     $("#boss-form").addEventListener("submit", addBoss);
+
+    // Hunter name
+    $("#name-edit-btn").addEventListener("click", openRenameModal);
+    $("#rename-form").addEventListener("submit", submitRename);
+
+    // Onboarding
+    $("#onboard-form").addEventListener("submit", submitOnboarding);
+    $("#onboard-signout").addEventListener("click", () => sb && sb.auth.signOut());
 
     // Dungeon
     $("#preset-seg").addEventListener("click", (e) => {
@@ -1084,6 +1179,7 @@
     // Modals
     $$(".modal").forEach((m) =>
       m.addEventListener("click", (e) => {
+        if (m.id === "onboard-modal") return; // must be completed (or signed out of)
         if (e.target === m || e.target.closest("[data-close]")) {
           if (m.id === "confirm-modal") settleConfirm(false);
           else closeModal(`#${m.id}`);
@@ -1101,6 +1197,7 @@
       if (!$("#levelup").classList.contains("hidden")) return hideLevelUp();
       if (!$("#confirm-modal").classList.contains("hidden")) return settleConfirm(false);
       if (!$("#boss-modal").classList.contains("hidden")) return closeModal("#boss-modal");
+      if (!$("#rename-modal").classList.contains("hidden")) return closeModal("#rename-modal");
       if (!$("#quest-form").classList.contains("hidden")) toggleQuestForm(false);
     });
 
