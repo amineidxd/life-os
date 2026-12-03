@@ -6,7 +6,10 @@
      HunterAvatar.STAGES               -> the 6 evolution stages
      HunterAvatar.stageFor(level)      -> stage object for a level
      HunterAvatar.render(level, opts)  -> SVG markup string
-       opts: { size = 72, silhouette = false, animated = true, fx = true }
+       opts: { size = 64, silhouette = false, animated = true, fx = true }
+     Use sizes that are whole multiples of 16 (32, 64, 96...) so every sprite
+     pixel maps to a whole number of screen pixels. The viewBox is exactly
+     16x16; aura/FX pixels render outside it via overflow: visible.
    ========================================================================== */
 
 const HunterAvatar = (() => {
@@ -207,7 +210,7 @@ const HunterAvatar = (() => {
   let uid = 0;
 
   function render(level, opts = {}) {
-    const { size = 72, silhouette = false, animated = true, fx = true } = opts;
+    const { size = 64, silhouette = false, animated = true, fx = true } = opts;
     const stage = opts.rank ? STAGES.find((s) => s.rank === opts.rank) || STAGES[0] : stageFor(level);
     const rank = stage.rank;
     const grid = SPRITES[rank];
@@ -247,7 +250,7 @@ const HunterAvatar = (() => {
     if (animated && !silhouette) classes.push("av-anim");
     if (silhouette) classes.push("av-sil");
 
-    return `<svg class="${classes.join(" ")}" width="${size}" height="${size}" viewBox="-2 -2 20 20" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
+    return `<svg class="${classes.join(" ")}" width="${size}" height="${size}" viewBox="0 0 16 16" overflow="visible" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
       <defs><filter id="${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="0.7"/></filter></defs>
       <ellipse class="av-shadow" cx="8" cy="16.3" rx="5" ry="0.8" fill="#000" opacity="0.55" shape-rendering="geometricPrecision"/>
       ${ring}

@@ -707,8 +707,8 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
   -webkit-mask-image: radial-gradient(circle, #000 10%, transparent 55%);
 }
 @keyframes spin { to { transform: rotate(360deg); } }
-.lu-inner { position: relative; text-align: center; padding: 28px 48px; transform: scale(0.85); transition: transform 0.45s cubic-bezier(0.18, 1.4, 0.4, 1); }
-.levelup.show .lu-inner { transform: scale(1); }
+.lu-inner { position: relative; text-align: center; padding: 28px 48px; transform: translateY(16px); transition: transform 0.35s steps(4, end); }
+.levelup.show .lu-inner { transform: translateY(0); }
 .lu-inner::before, .lu-inner::after {
   content: "";
   position: absolute;
@@ -795,23 +795,29 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 /* ==========================================================================
    PIXEL HUNTER AVATAR
    ========================================================================== */
-.hunter-avatar { display: block; overflow: visible; image-rendering: pixelated; }
-.hunter-avatar .av-body { transform-box: view-box; }
-.hunter-avatar.av-anim .av-body { animation: avFloat 2.6s ease-in-out infinite; }
-@keyframes avFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.6px); } }
-.hunter-avatar.av-anim .av-shadow { animation: avShadow 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
-@keyframes avShadow { 50% { transform: scaleX(0.82); opacity: 0.35; } }
+/* Sizes are whole multiples of 16 (32 / 64 / 96) so each sprite pixel is a
+   whole number of screen pixels: no sub-pixel seams or zig-zag edges. */
+.hunter-avatar { display: block; flex-shrink: 0; overflow: visible; image-rendering: pixelated; }
 
+/* Retro 2-frame idle: with steps(2, end) over 0 -> -4px the sprite only ever
+   sits at translateY(0) or translateY(-2px). Vertical, whole pixels, no easing. */
+.hunter-avatar.av-anim { animation: pixel-idle 1.4s steps(2, end) infinite; }
+@keyframes pixel-idle {
+  from { transform: translateY(0); }
+  to { transform: translateY(-4px); }
+}
+
+/* FX pixels: opacity blinks only; flames rise in whole sprite-pixel steps. */
 .hunter-avatar .av-spark { opacity: 0; animation: avTwinkle 1.9s steps(3, end) infinite; }
 @keyframes avTwinkle { 0%, 100% { opacity: 0; } 45% { opacity: 1; } 70% { opacity: 0.4; } }
-.hunter-avatar .av-flame { opacity: 0; transform-box: view-box; animation: avFlame 1.3s steps(4, end) infinite; }
+.hunter-avatar .av-flame { opacity: 0; animation: avFlame 1.3s steps(4, end) infinite; }
 @keyframes avFlame {
   0% { opacity: 0; transform: translateY(0); }
   25% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(-3px); }
+  100% { opacity: 0; transform: translateY(-4px); }
 }
-.hunter-avatar .av-ring { transform-box: fill-box; transform-origin: center; animation: avRing 2.2s ease-in-out infinite; }
-@keyframes avRing { 0%, 100% { opacity: 0.35; transform: scale(0.9); } 50% { opacity: 0.95; transform: scale(1.06); } }
+.hunter-avatar .av-ring { animation: avRing 1.4s steps(2, end) infinite; }
+@keyframes avRing { from { opacity: 0.95; } to { opacity: 0.15; } }
 
 /* rank auras */
 .av-E { filter: drop-shadow(0 0 1px rgba(160, 180, 210, 0.35)); }
@@ -820,9 +826,12 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .av-B { filter: drop-shadow(0 0 4px rgba(0, 212, 255, 0.65)); }
 .av-A { filter: drop-shadow(0 0 4px rgba(123, 108, 255, 0.7)) drop-shadow(0 0 8px rgba(0, 212, 255, 0.3)); }
 .av-S { filter: drop-shadow(0 0 4px rgba(169, 123, 255, 0.85)) drop-shadow(0 0 10px rgba(107, 63, 214, 0.55)); }
-.av-anim.av-A, .av-anim.av-S { animation: avAura 2.2s ease-in-out infinite; }
+/* A/S: same idle step plus a glow pulse (filter only, no geometry change). */
+.av-anim.av-A, .av-anim.av-S {
+  animation: pixel-idle 1.4s steps(2, end) infinite, avAura 2.2s ease-in-out infinite;
+}
 @keyframes avAura { 50% { filter: drop-shadow(0 0 6px rgba(169, 123, 255, 0.95)) drop-shadow(0 0 14px rgba(0, 212, 255, 0.45)); } }
-.av-sil { filter: none; opacity: 0.9; }
+.av-sil { filter: none; opacity: 0.9; animation: none !important; } /* locked: completely still */
 
 /* header portrait */
 .portrait {
@@ -841,7 +850,8 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
     linear-gradient(rgba(0, 212, 255, 0.06) 1px, transparent 1px) 0 0 / 6px 6px,
     #060B16;
   box-shadow: 0 0 16px color-mix(in srgb, var(--pc) 35%, transparent), inset 0 0 14px rgba(0, 0, 0, 0.6);
-  transition: box-shadow 0.2s, transform 0.12s;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s; /* never transform: no flicker under the cursor */
 }
 .portrait::before {
   content: "";
@@ -855,8 +865,10 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
     linear-gradient(var(--pc), var(--pc)) bottom right / 2px 10px;
   background-repeat: no-repeat;
 }
-.portrait:hover { box-shadow: 0 0 24px color-mix(in srgb, var(--pc) 60%, transparent), inset 0 0 14px rgba(0, 0, 0, 0.6); }
-.portrait:active { transform: scale(0.96); }
+.portrait:hover, .portrait:active {
+  border-color: var(--pc);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--pc) 60%, transparent), inset 0 0 14px rgba(0, 0, 0, 0.6);
+}
 .portrait:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 .portrait[data-rank="E"] { --pc: #8C9BB5; }
 .portrait[data-rank="D"] { --pc: #9FE3FF; }
@@ -868,17 +880,19 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 
 /* level-up sprite */
 .lu-avatar { display: grid; place-items: center; margin: 6px 0 2px; line-height: 0; }
-.lu-avatar .hunter-avatar { width: 128px; height: 128px; }
-.levelup.show .lu-avatar { animation: luSprite 0.7s cubic-bezier(0.18, 1.4, 0.4, 1); }
-@keyframes luSprite { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.lu-avatar .hunter-avatar { width: 96px; height: 96px; } /* 6x */
+.levelup.show .lu-avatar { animation: luSprite 0.5s steps(4, end); }
+@keyframes luSprite { from { opacity: 0; } to { opacity: 1; } }
 .lu-stage { font-weight: 700; letter-spacing: 0.3em; color: var(--text); margin-top: 2px; }
 .lu-rankup { animation: blink 0.6s steps(2) 3; }
 
 /* ---------- Evolution codex ---------- */
 .codex-card { max-width: 980px; }
 .codex-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.codex-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+/* Fixed whole-pixel column widths keep each sprite on whole-pixel positions. */
+.codex-grid { display: grid; grid-template-columns: repeat(6, 136px); justify-content: center; gap: 10px; }
 .codex-stage {
+  transition: border-color 0.2s, box-shadow 0.2s;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -890,11 +904,12 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
   background: rgba(5, 10, 20, 0.6);
   text-align: center;
 }
-.codex-stage .hunter-avatar { width: 96px; height: 96px; }
+.codex-stage .hunter-avatar { width: 64px; height: 64px; margin: 8px 0 6px; } /* 4x */
+.codex-stage:hover { border-color: rgba(0, 212, 255, 0.55); box-shadow: 0 0 14px rgba(0, 212, 255, 0.15); }
 .codex-rank { font-size: 1.4rem; font-weight: 700; line-height: 1; color: var(--cyan); text-shadow: 0 0 10px var(--cyan-glow); }
 .codex-title { font-weight: 700; letter-spacing: 0.12em; font-size: 0.85rem; min-height: 2.4em; display: flex; align-items: center; }
 .codex-range { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); }
-.codex-tag { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.16em; padding: 2px 8px; border: 1px solid currentColor; border-radius: 2px; color: var(--muted); }
+.codex-tag { white-space: nowrap; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.16em; padding: 2px 8px; border: 1px solid currentColor; border-radius: 2px; color: var(--muted); }
 .codex-stage.active { border-color: var(--cyan); background: var(--cyan-soft); box-shadow: 0 0 20px rgba(0, 212, 255, 0.2), inset 0 0 20px rgba(0, 212, 255, 0.06); }
 .codex-stage.active .codex-tag { color: #021018; background: var(--cyan); border-color: var(--cyan); }
 .codex-stage.unlocked .codex-tag { color: var(--ok); }
@@ -1015,7 +1030,9 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
   .card-guild { order: 3; }
   .card-dungeon { order: 4; }
   .card-stats { order: 5; }
-  .codex-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 980px) {
+  .codex-grid { grid-template-columns: repeat(3, 136px); }
 }
 
 @media (max-width: 520px) {
@@ -1027,13 +1044,11 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
   .sync { padding: 6px; }
   .hunter-row { gap: 12px; }
   .hunter-row { gap: 10px; }
-  .portrait { width: 64px; height: 64px; }
-  .portrait .hunter-avatar { width: 56px; height: 56px; }
+  .portrait { width: 74px; height: 74px; } /* sprite stays 64px (4x) */
   .rank-badge { width: 44px; height: 44px; }
   .rank-letter { font-size: 1.35rem; }
   .rank-sub { font-size: 0.5rem; letter-spacing: 0.15em; }
-  .codex-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .codex-stage .hunter-avatar { width: 80px; height: 80px; }
+  .codex-grid { grid-template-columns: repeat(2, 128px); }
   .lb-row { grid-template-columns: 26px 40px minmax(0, 1fr) auto; gap: 8px; padding-right: 10px; }
   .lb-avatar { width: 40px; height: 40px; }
   .guild-form .field-row { grid-template-columns: 1fr 96px; }

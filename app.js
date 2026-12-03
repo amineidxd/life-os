@@ -366,7 +366,7 @@
     const stage = HunterAvatar.stageFor(level);
     if (stage.rank === shownAvatarRank) return;
     shownAvatarRank = stage.rank;
-    $("#avatar-sprite").innerHTML = HunterAvatar.render(level, { size: 72 });
+    $("#avatar-sprite").innerHTML = HunterAvatar.render(level, { size: 64 }); // 4x
     const portrait = $("#avatar-portrait");
     portrait.dataset.rank = stage.rank;
     portrait.title = `${stage.rank}-RANK · ${stage.title}: open Evolution Codex`;
@@ -380,10 +380,10 @@
       const locked = i > idx;
       const active = i === idx;
       const range = s.max ? `LV ${s.min}–${s.max}` : `LV ${s.min}+`;
-      const tag = active ? "ACTIVE" : locked ? `LOCKED · REACH LV ${s.min}` : "UNLOCKED";
+      const tag = active ? "ACTIVE" : locked ? `LOCKED · LV ${s.min}` : "UNLOCKED";
       return `<div class="codex-stage ${active ? "active" : locked ? "locked" : "unlocked"}">
         <div class="codex-rank">${s.rank}</div>
-        ${HunterAvatar.render(s.min, { size: 96, silhouette: locked })}
+        ${HunterAvatar.render(s.min, { size: 64, silhouette: locked })}
         <div class="codex-title">${locked ? "???" : s.title}</div>
         <div class="codex-range">${range}</div>
         <span class="codex-tag">${tag}</span>
@@ -946,7 +946,7 @@
     const ov = $("#levelup");
     const rank = rankFor(level);
     const stage = HunterAvatar.stageFor(level);
-    $("#lu-avatar").innerHTML = HunterAvatar.render(level, { size: 128 });
+    $("#lu-avatar").innerHTML = HunterAvatar.render(level, { size: 96 }); // 6x
     $("#lu-level").textContent = level;
     $("#lu-rank").textContent = `${rank}-RANK · ${stage.title}`;
     $("#lu-rankup").classList.toggle("hidden", rank === prevRank);
@@ -1138,7 +1138,7 @@
         const pct = Math.max(2, (m.power / top) * 100).toFixed(1);
         return `<li class="lb-row${pos <= 3 ? ` pos-${pos}` : ""}${m.is_me ? " me" : ""}">
           <span class="lb-pos">#${pos}</span>
-          <span class="lb-avatar">${HunterAvatar.render(m.level, { size: 36 })}</span>
+          <span class="lb-avatar">${HunterAvatar.render(m.level, { size: 32 })}</span>
           <div class="lb-main">
             <div class="lb-name">
               <span class="nm">${esc((m.hunter_name || "").trim() || FALLBACK_NAME)}</span>
